@@ -1,0 +1,1215 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>牛串屋台 POSレジ（黒背景ダークモード・iPad最適化・日計清算＆PDF対応）</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@500;700;900&family=Roboto+Mono:wght@600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --app-height: 100dvh;
+    }
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+    input, select {
+      user-select: auto;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100dvh;
+      max-height: 100dvh;
+      overflow: hidden;
+      font-family: 'Noto Sans JP', sans-serif;
+      background-color: #09090b;
+      color: #f4f4f5;
+      touch-action: manipulation;
+    }
+    .font-mono-num {
+      font-family: 'Roboto Mono', 'Noto Sans JP', monospace;
+      font-variant-numeric: tabular-nums;
+    }
+    .btn-press {
+      transition: transform 0.06s ease, filter 0.1s ease, background-color 0.1s ease;
+    }
+    .btn-press:active {
+      transform: scale(0.96);
+    }
+    @keyframes pulse-border {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(249, 115, 22, 0.45); }
+      50% { box-shadow: 0 0 0 5px rgba(249, 115, 22, 0); }
+    }
+    .subtotal-confirmed {
+      animation: pulse-border 1.6s infinite;
+    }
+    @media print {
+      body * {
+        visibility: hidden;
+      }
+      #printReportArea, #printReportArea * {
+        visibility: visible;
+      }
+      #printReportArea {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 100%;
+        background: #ffffff !important;
+        color: #000000 !important;
+        padding: 12mm;
+        box-shadow: none !important;
+      }
+      .no-print {
+        display: none !important;
+      }
+    }
+  </style>
+</head>
+<body class="flex flex-col w-full h-[100dvh] overflow-hidden bg-zinc-950 text-zinc-100">
+
+  <!-- コンパクトヘッダー (高さ48px固定) -->
+  <header class="bg-black text-white px-3 h-12 flex items-center justify-between border-b border-zinc-800 shrink-0 z-20">
+    <div class="flex items-center gap-2.5">
+      <div class="bg-orange-600 text-white w-8 h-8 rounded-lg flex items-center justify-center font-black text-base shadow-inner">
+        串
+      </div>
+      <div class="flex items-baseline gap-2.5">
+        <h1 class="text-base font-black tracking-tight text-white">牛串屋台 POSレジ</h1>
+        <span class="hidden sm:inline-block text-[11px] bg-zinc-900 text-zinc-400 px-2 py-0.5 rounded border border-zinc-800">
+          タップで数量＋1
+        </span>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-1.5 sm:gap-2">
+      <div id="clockDisplay" class="hidden md:block text-xs font-mono-num text-zinc-300 bg-zinc-900 px-2.5 py-1 rounded border border-zinc-800 mr-1">
+        00:00:00
+      </div>
+      <button onclick="openDailySettlementModal()" class="btn-press bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-black px-3 py-1.5 rounded-lg flex items-center gap-1.5 shadow">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
+        <span>日計清算 / PDF</span>
+        <span id="unsettledCountBadge" class="bg-black text-amber-300 text-[11px] font-mono-num px-1.5 py-0.2 rounded-full">0</span>
+      </button>
+      <button onclick="openHistoryModal()" class="btn-press bg-zinc-900 hover:bg-zinc-800 text-zinc-200 border border-zinc-700 text-xs font-bold px-2.5 py-1.5 rounded-lg flex items-center gap-1">
+        <span>履歴</span>
+      </button>
+      <button onclick="openSettingsModal()" class="btn-press bg-zinc-900 hover:bg-zinc-800 text-zinc-200 border border-zinc-700 text-xs font-bold px-2.5 py-1.5 rounded-lg flex items-center gap-1">
+        <span>設定</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- メイン2カラム (残り全高を使用・スクロールなし) -->
+  <main class="flex-1 min-h-0 grid grid-cols-12 gap-2.5 p-2.5 overflow-hidden bg-zinc-950">
+    
+    <!-- 左カラム (5/12): 牛串4種類ボタン + 取消操作 -->
+    <section class="col-span-5 flex flex-col gap-2 min-h-0 bg-zinc-900 rounded-xl border border-zinc-800 p-2.5">
+      <div class="flex items-center justify-between shrink-0 px-0.5">
+        <div class="flex items-center gap-1.5">
+          <span class="bg-orange-600 text-white text-[11px] font-black px-1.5 py-0.5 rounded">1</span>
+          <h2 class="text-sm font-black text-zinc-100">牛串を選択（タップで＋1本）</h2>
+        </div>
+        <span id="totalSkewersChip" class="text-xs font-black text-amber-300 bg-orange-950/90 border border-orange-700/60 px-2.5 py-0.5 rounded-full">
+          計 0 本
+        </span>
+      </div>
+
+      <!-- 4種ボタン 2x2グリッド -->
+      <div id="productGrid" class="flex-1 min-h-0 grid grid-cols-2 grid-rows-2 gap-2">
+        <!-- JSで描画 -->
+      </div>
+
+      <!-- 誤操作・取り消しバー (高さ48px固定) -->
+      <div class="shrink-0 grid grid-cols-2 gap-2 h-12">
+        <button id="undoLastBtn" onclick="undoLastAction()" disabled class="btn-press bg-amber-950/70 hover:bg-amber-900/80 disabled:bg-zinc-900 disabled:text-zinc-600 disabled:border-zinc-800 text-amber-300 border-2 border-amber-500/70 rounded-xl font-black text-xs sm:text-sm flex items-center justify-center gap-1.5">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6"></path></svg>
+          <span>1つ戻す (直前取消)</span>
+        </button>
+        <button onclick="clearCart()" class="btn-press bg-rose-950/70 hover:bg-rose-900/80 text-rose-300 border-2 border-rose-500/70 rounded-xl font-black text-xs sm:text-sm flex items-center justify-center gap-1.5">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
+          <span>全取消</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- 右カラム (7/12): 明細 + 金額サマリー + 小計・テンキー・会計確定 -->
+    <section class="col-span-7 flex flex-col gap-2 min-h-0">
+      
+      <!-- 上段: 注文明細エリア -->
+      <div class="flex-1 min-h-0 bg-zinc-900 rounded-xl border border-zinc-800 flex flex-col overflow-hidden">
+        <div class="px-3 py-1.5 bg-zinc-950/80 border-b border-zinc-800 flex items-center justify-between shrink-0">
+          <div class="flex items-center gap-1.5">
+            <span class="bg-zinc-700 text-white text-[11px] font-black px-1.5 py-0.5 rounded">2</span>
+            <h2 class="text-xs font-black text-zinc-200">注文明細（行の − / ＋ や × で個別訂正）</h2>
+          </div>
+          <span class="text-[11px] font-bold text-zinc-500">全4種までスクロール不要</span>
+        </div>
+
+        <div id="cartList" class="flex-1 min-h-0 overflow-y-auto px-2.5 py-1.5 divide-y divide-zinc-800 flex flex-col justify-center">
+          <!-- JSで描画 -->
+        </div>
+      </div>
+
+      <!-- 中段: 合計・お預かり・お釣り 3列表示カード -->
+      <div id="amountSummaryBox" class="shrink-0 grid grid-cols-3 gap-2 bg-black text-white rounded-xl p-2.5 border-2 border-zinc-800 transition-all">
+        <!-- 合計金額 -->
+        <div class="bg-zinc-900 rounded-lg px-2.5 py-1.5 flex flex-col justify-between border border-zinc-800">
+          <div class="flex items-center justify-between">
+            <span class="text-[11px] font-bold text-zinc-400">合計 (税込)</span>
+            <span id="subtotalBadge" class="hidden text-[10px] font-black bg-orange-600 text-white px-1.5 py-0.2 rounded">確定</span>
+          </div>
+          <div class="text-right font-mono-num text-2xl lg:text-3xl font-black text-amber-400 leading-tight">
+            ¥<span id="totalAmountDisplay">0</span>
+          </div>
+        </div>
+
+        <!-- お預かり -->
+        <div class="bg-zinc-900 rounded-lg px-2.5 py-1.5 flex flex-col justify-between border border-zinc-800">
+          <span class="text-[11px] font-bold text-zinc-400">お預かり</span>
+          <div class="text-right font-mono-num text-2xl lg:text-3xl font-black text-sky-400 leading-tight">
+            ¥<span id="depositDisplay">0</span>
+          </div>
+        </div>
+
+        <!-- お釣り -->
+        <div id="changeBox" class="bg-zinc-900 rounded-lg px-2.5 py-1.5 flex flex-col justify-between border border-zinc-800">
+          <span id="changeLabel" class="text-[11px] font-bold text-zinc-400">お釣り</span>
+          <div id="changeValueWrap" class="text-right font-mono-num text-2xl lg:text-3xl font-black text-emerald-400 leading-tight">
+            ¥<span id="changeDisplay">0</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 下段: 小計ボタン + クイック金種 + テンキー + 会計完了ボタン -->
+      <div class="shrink-0 bg-zinc-900 rounded-xl border border-zinc-800 p-2.5 flex flex-col gap-2">
+        
+        <!-- 1行目: 小計ボタン + クイック預かり金額ボタン -->
+        <div class="grid grid-cols-12 gap-1.5 h-11">
+          <button onclick="pressSubtotal()" class="col-span-4 btn-press bg-orange-600 hover:bg-orange-500 text-white font-black rounded-lg text-base shadow flex items-center justify-center gap-1">
+            <span>小計</span>
+            <span class="text-[11px] font-bold bg-orange-800/80 px-1.5 py-0.5 rounded">確定</span>
+          </button>
+          <button onclick="setExactDeposit()" class="col-span-2 btn-press bg-sky-950 hover:bg-sky-900 text-sky-300 border border-sky-700 font-black rounded-lg text-xs">
+            ちょうど
+          </button>
+          <button onclick="addDeposit(1000)" class="col-span-2 btn-press bg-zinc-800 hover:bg-zinc-700 text-zinc-100 border border-zinc-700 font-mono-num font-bold rounded-lg text-xs">
+            +1,000
+          </button>
+          <button onclick="addDeposit(5000)" class="col-span-2 btn-press bg-zinc-800 hover:bg-zinc-700 text-zinc-100 border border-zinc-700 font-mono-num font-bold rounded-lg text-xs">
+            +5,000
+          </button>
+          <button onclick="addDeposit(10000)" class="col-span-2 btn-press bg-zinc-800 hover:bg-zinc-700 text-zinc-100 border border-zinc-700 font-mono-num font-bold rounded-lg text-xs">
+            +10,000
+          </button>
+        </div>
+
+        <!-- 2行目: 左側 テンキー(4x3) / 右側 会計完了ボタン -->
+        <div class="grid grid-cols-12 gap-2 h-[180px]">
+          <!-- テンキー (8/12) -->
+          <div class="col-span-8 grid grid-cols-3 grid-rows-4 gap-1.5">
+            <button onclick="pressDepositKey('7')" class="btn-press bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 rounded-lg font-mono-num text-xl font-black text-white">7</button>
+            <button onclick="pressDepositKey('8')" class="btn-press bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 rounded-lg font-mono-num text-xl font-black text-white">8</button>
+            <button onclick="pressDepositKey('9')" class="btn-press bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 rounded-lg font-mono-num text-xl font-black text-white">9</button>
+
+            <button onclick="pressDepositKey('4')" class="btn-press bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 rounded-lg font-mono-num text-xl font-black text-white">4</button>
+            <button onclick="pressDepositKey('5')" class="btn-press bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 rounded-lg font-mono-num text-xl font-black text-white">5</button>
+            <button onclick="pressDepositKey('6')" class="btn-press bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 rounded-lg font-mono-num text-xl font-black text-white">6</button>
+
+            <button onclick="pressDepositKey('1')" class="btn-press bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 rounded-lg font-mono-num text-xl font-black text-white">1</button>
+            <button onclick="pressDepositKey('2')" class="btn-press bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 rounded-lg font-mono-num text-xl font-black text-white">2</button>
+            <button onclick="pressDepositKey('3')" class="btn-press bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 rounded-lg font-mono-num text-xl font-black text-white">3</button>
+
+            <button onclick="pressDepositKey('0')" class="btn-press bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 rounded-lg font-mono-num text-xl font-black text-white">0</button>
+            <button onclick="pressDepositKey('00')" class="btn-press bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 rounded-lg font-mono-num text-lg font-black text-white">00</button>
+            <div class="grid grid-cols-2 gap-1">
+              <button onclick="backspaceDeposit()" class="btn-press bg-amber-950 hover:bg-amber-900 border border-amber-700 rounded-lg text-sm font-black text-amber-300">⌫</button>
+              <button onclick="clearDeposit()" class="btn-press bg-rose-950 hover:bg-rose-900 border border-rose-700 rounded-lg text-sm font-black text-rose-300">C</button>
+            </div>
+          </div>
+
+          <!-- 会計完了ボタン (4/12) -->
+          <div class="col-span-4 flex flex-col gap-1.5">
+            <button id="completeCheckoutBtn" onclick="completeCheckout()" class="flex-1 btn-press bg-emerald-600 hover:bg-emerald-500 disabled:bg-zinc-800 disabled:text-zinc-600 disabled:border disabled:border-zinc-700 text-white font-black rounded-xl shadow-md flex flex-col items-center justify-center p-2 text-center leading-snug">
+              <svg class="w-8 h-8 mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+              <span class="text-base lg:text-lg">会計完了</span>
+              <span class="text-[11px] font-bold opacity-90">（次の客へ）</span>
+            </button>
+          </div>
+        </div>
+
+      </div>
+    </section>
+  </main>
+
+  <!-- トースト通知 -->
+  <div id="toast" class="fixed top-14 left-1/2 -translate-x-1/2 bg-zinc-900/95 text-amber-300 px-4 py-2 rounded-full shadow-2xl text-xs font-black tracking-wide opacity-0 pointer-events-none transition-opacity duration-200 z-50 border border-zinc-700">
+    メッセージ
+  </div>
+
+  <!-- 日計清算 (Z精算) ＆ PDF保存モーダル -->
+  <div id="dailySettlementModal" class="fixed inset-0 bg-black/80 backdrop-blur-xs hidden items-center justify-center z-50 p-3">
+    <div class="bg-zinc-900 border border-zinc-700 rounded-2xl shadow-2xl w-full max-w-4xl h-[92dvh] flex flex-col overflow-hidden">
+      <!-- モーダルヘッダー -->
+      <div class="bg-black text-white px-4 py-3 border-b border-zinc-800 flex items-center justify-between shrink-0 no-print">
+        <div class="flex items-center gap-2.5">
+          <span class="bg-amber-500 text-zinc-950 font-black px-2 py-0.5 rounded text-xs">Z精算</span>
+          <h3 class="text-base font-black">日計清算レポート ＆ PDF保存</h3>
+        </div>
+        <div class="flex items-center gap-2">
+          <div class="flex bg-zinc-900 p-0.5 rounded-lg border border-zinc-700 text-xs">
+            <button id="tabCurrentZBtn" onclick="switchReportTab('current')" class="px-2.5 py-1 rounded-md font-bold bg-amber-500 text-zinc-950">本日の未清算分</button>
+            <button id="tabPastZBtn" onclick="switchReportTab('past')" class="px-2.5 py-1 rounded-md font-bold text-zinc-300 hover:text-white">過去の清算履歴</button>
+          </div>
+          <button onclick="closeDailySettlementModal()" class="text-zinc-400 hover:text-white text-2xl font-bold leading-none px-1.5">&times;</button>
+        </div>
+      </div>
+
+      <!-- 過去履歴セレクター -->
+      <div id="pastReportSelectorBar" class="hidden bg-zinc-950 border-b border-zinc-800 px-4 py-2 flex items-center justify-between gap-3 shrink-0 no-print">
+        <div class="flex items-center gap-2 flex-1">
+          <span class="text-xs font-black text-amber-400">表示する清算データ:</span>
+          <select id="pastZSelect" onchange="renderSelectedPastReport()" class="flex-1 max-w-md border border-zinc-700 bg-zinc-900 rounded-lg px-2.5 py-1 text-xs font-bold text-zinc-100">
+          </select>
+        </div>
+        <span class="text-[11px] font-bold text-zinc-400">※確定済みの日計データ</span>
+      </div>
+
+      <!-- レポートプレビュー領域 (PDF出力用に白紙帳票を維持) -->
+      <div class="flex-1 overflow-y-auto p-4 bg-zinc-950">
+        <div id="printReportArea" class="bg-white mx-auto max-w-[760px] p-6 sm:p-8 rounded-xl shadow border border-slate-300 text-slate-900">
+          <div class="border-b-2 border-slate-900 pb-3 mb-4 flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+            <div>
+              <div class="flex items-center gap-2 mb-1">
+                <span id="reportStatusPill" class="bg-amber-100 text-amber-900 border border-amber-400 text-[11px] font-black px-2 py-0.5 rounded">未清算（リアルタイム集計）</span>
+                <span class="text-xs text-slate-500 font-bold">牛串屋台 POSシステム</span>
+              </div>
+              <h2 class="text-xl font-black tracking-tight text-slate-900">日計売上清算レポート</h2>
+            </div>
+            <div class="text-left sm:text-right text-xs text-slate-600 space-y-0.5">
+              <div>対象営業日: <span id="reportTargetDate" class="font-bold text-slate-900">2026年12月8日</span></div>
+              <div>出力日時: <span id="reportGeneratedAt" class="font-mono-num">2026/12/08 00:00:00</span></div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mb-5">
+            <div class="bg-slate-50 border border-slate-300 rounded-lg p-2.5">
+              <div class="text-[11px] font-bold text-slate-500">総売上金額 (税込)</div>
+              <div class="text-xl font-mono-num font-black text-slate-900 mt-0.5">¥<span id="repTotalSales">0</span></div>
+            </div>
+            <div class="bg-slate-50 border border-slate-300 rounded-lg p-2.5">
+              <div class="text-[11px] font-bold text-slate-500">総取引件数 (客数)</div>
+              <div class="text-xl font-mono-num font-black text-slate-900 mt-0.5"><span id="repTxCount">0</span> <span class="text-xs font-bold">件</span></div>
+            </div>
+            <div class="bg-slate-50 border border-slate-300 rounded-lg p-2.5">
+              <div class="text-[11px] font-bold text-slate-500">総販売本数</div>
+              <div class="text-xl font-mono-num font-black text-slate-900 mt-0.5"><span id="repTotalSkewers">0</span> <span class="text-xs font-bold">本</span></div>
+            </div>
+            <div class="bg-slate-50 border border-slate-300 rounded-lg p-2.5">
+              <div class="text-[11px] font-bold text-slate-500">客単価 (平均)</div>
+              <div class="text-xl font-mono-num font-black text-slate-900 mt-0.5">¥<span id="repAvgSpend">0</span></div>
+            </div>
+          </div>
+
+          <div class="mb-5">
+            <h3 class="text-xs font-black text-slate-800 border-l-4 border-orange-600 pl-2 mb-2">1. 商品別売上内訳</h3>
+            <table class="w-full border-collapse border border-slate-300 text-xs">
+              <thead>
+                <tr class="bg-slate-100 text-slate-700">
+                  <th class="border border-slate-300 px-2.5 py-1.5 text-left font-black">商品名</th>
+                  <th class="border border-slate-300 px-2.5 py-1.5 text-right font-black">単価</th>
+                  <th class="border border-slate-300 px-2.5 py-1.5 text-right font-black">販売本数</th>
+                  <th class="border border-slate-300 px-2.5 py-1.5 text-right font-black">売上金額</th>
+                  <th class="border border-slate-300 px-2.5 py-1.5 text-right font-black">構成比</th>
+                </tr>
+              </thead>
+              <tbody id="repProductBreakdownBody"></tbody>
+              <tfoot>
+                <tr class="bg-slate-50 font-black">
+                  <td class="border border-slate-300 px-2.5 py-1.5" colspan="2">合計</td>
+                  <td class="border border-slate-300 px-2.5 py-1.5 text-right font-mono-num"><span id="repFootQty">0</span> 本</td>
+                  <td class="border border-slate-300 px-2.5 py-1.5 text-right font-mono-num">¥<span id="repFootAmount">0</span></td>
+                  <td class="border border-slate-300 px-2.5 py-1.5 text-right font-mono-num">100.0%</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+
+          <div class="mb-5">
+            <h3 class="text-xs font-black text-slate-800 border-l-4 border-sky-600 pl-2 mb-2">2. 時間帯別売上サマリー</h3>
+            <div id="repHourlyGrid" class="grid grid-cols-3 sm:grid-cols-6 gap-1.5 text-xs"></div>
+          </div>
+
+          <div>
+            <h3 class="text-xs font-black text-slate-800 border-l-4 border-slate-700 pl-2 mb-2">3. 取引明細一覧</h3>
+            <table class="w-full border-collapse border border-slate-300 text-[11px]">
+              <thead>
+                <tr class="bg-slate-100 text-slate-700">
+                  <th class="border border-slate-300 px-2 py-1 text-left font-black">No.</th>
+                  <th class="border border-slate-300 px-2 py-1 text-left font-black">時刻</th>
+                  <th class="border border-slate-300 px-2 py-1 text-left font-black">注文内容</th>
+                  <th class="border border-slate-300 px-2 py-1 text-right font-black">本数</th>
+                  <th class="border border-slate-300 px-2 py-1 text-right font-black">合計金額</th>
+                </tr>
+              </thead>
+              <tbody id="repTransactionListBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- アクションフッター -->
+      <div class="p-3 bg-zinc-900 border-t border-zinc-800 flex flex-wrap items-center justify-between gap-2 shrink-0 no-print">
+        <div class="flex items-center gap-2">
+          <button id="downloadPdfBtn" onclick="downloadSettlementPDF()" class="btn-press bg-rose-600 hover:bg-rose-500 text-white font-black px-4 py-2 rounded-xl text-xs sm:text-sm shadow flex items-center gap-1.5">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
+            <span>PDFで保存</span>
+          </button>
+          <button onclick="window.print()" class="btn-press bg-zinc-800 hover:bg-zinc-700 text-zinc-100 border border-zinc-700 font-bold px-3.5 py-2 rounded-xl text-xs sm:text-sm flex items-center gap-1.5">
+            <span>印刷</span>
+          </button>
+        </div>
+
+        <div id="finalizeActionWrap" class="flex items-center gap-2">
+          <button id="finalizeZBtn" onclick="finalizeDailySettlement()" class="btn-press bg-emerald-600 hover:bg-emerald-500 disabled:bg-zinc-800 disabled:text-zinc-600 text-white font-black px-4 py-2 rounded-xl text-xs sm:text-sm shadow flex items-center gap-1.5">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"></path></svg>
+            <span>日計清算を確定（レジ締め）</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 商品設定モーダル -->
+  <div id="settingsModal" class="fixed inset-0 bg-black/80 backdrop-blur-xs hidden items-center justify-center z-50 p-4">
+    <div class="bg-zinc-900 border border-zinc-700 rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden text-zinc-100">
+      <div class="bg-black text-white px-5 py-3.5 border-b border-zinc-800 flex items-center justify-between">
+        <h3 class="text-base font-black">牛串メニュー設定（全4種類）</h3>
+        <button onclick="closeSettingsModal()" class="text-zinc-400 hover:text-white text-2xl font-bold leading-none">&times;</button>
+      </div>
+      <div id="settingsFormList" class="p-4 space-y-2.5 max-h-[65dvh] overflow-y-auto"></div>
+      <div class="p-3.5 bg-zinc-950 border-t border-zinc-800 flex items-center justify-between">
+        <button onclick="resetDefaultProducts()" class="text-xs font-bold text-zinc-400 hover:text-zinc-200 underline">初期設定に戻す</button>
+        <div class="flex gap-2">
+          <button onclick="closeSettingsModal()" class="px-4 py-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 font-bold text-zinc-200 text-xs">キャンセル</button>
+          <button onclick="saveProductSettings()" class="px-5 py-2 rounded-lg bg-orange-600 hover:bg-orange-500 font-black text-white text-xs">保存する</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 取引履歴モーダル -->
+  <div id="historyModal" class="fixed inset-0 bg-black/80 backdrop-blur-xs hidden items-center justify-center z-50 p-4">
+    <div class="bg-zinc-900 border border-zinc-700 rounded-2xl shadow-2xl w-full max-w-2xl overflow-hidden flex flex-col max-h-[85dvh] text-zinc-100">
+      <div class="bg-black text-white px-5 py-3.5 border-b border-zinc-800 flex items-center justify-between shrink-0">
+        <div>
+          <h3 class="text-base font-black">本日の取引履歴（未清算分）</h3>
+          <p class="text-[11px] text-zinc-400">未清算売上: ¥<span id="dailyTotalSales" class="font-mono-num font-bold text-amber-400">0</span>（<span id="dailyTxCount">0</span>件）</p>
+        </div>
+        <button onclick="closeHistoryModal()" class="text-zinc-400 hover:text-white text-2xl font-bold leading-none">&times;</button>
+      </div>
+      <div id="historyList" class="p-4 space-y-2 overflow-y-auto flex-1"></div>
+      <div class="p-3.5 bg-zinc-950 border-t border-zinc-800 flex items-center justify-between shrink-0">
+        <div class="flex items-center gap-3">
+          <button onclick="clearSalesHistory()" class="text-xs font-bold text-rose-400 hover:text-rose-300 underline">未清算履歴を削除</button>
+          <button onclick="exportSalesCSV()" class="text-xs font-bold text-sky-400 hover:text-sky-300 underline">CSV出力</button>
+        </div>
+        <button onclick="closeHistoryModal()" class="px-5 py-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 font-bold text-white text-xs">閉じる</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const DEFAULT_PRODUCTS = [
+      { id: 'p1', name: '塩コショウ味', price: 500, badge: '定番・一番人気' },
+      { id: 'p2', name: '醤油ダレ味', price: 600, badge: '香ばし秘伝ダレ' },
+      { id: 'p3', name: '味噌ダレ味', price: 600, badge: '濃厚コク旨' },
+      { id: 'p4', name: 'わさび醤油味', price: 600, badge: 'さっぱり大人の味' }
+    ];
+
+    let products = JSON.parse(localStorage.getItem('gyukushi_products_v2')) || JSON.parse(JSON.stringify(DEFAULT_PRODUCTS));
+    let cart = [];
+    let actionHistory = [];
+    let isSubtotalConfirmed = false;
+    let depositInput = '0';
+    let salesHistory = JSON.parse(localStorage.getItem('gyukushi_sales_v2')) || [];
+    let closedDailyReports = JSON.parse(localStorage.getItem('gyukushi_z_reports_v1')) || [];
+    let currentReportTab = 'current';
+
+    function init() {
+      updateClock();
+      setInterval(updateClock, 1000);
+      renderProducts();
+      renderCart();
+      updateDisplay();
+    }
+
+    function updateClock() {
+      const now = new Date();
+      const str = now.toLocaleTimeString('ja-JP', { hour12: false });
+      const el = document.getElementById('clockDisplay');
+      if (el) el.textContent = str;
+    }
+
+    function formatDateJP(dateObj = new Date()) {
+      return `${dateObj.getFullYear()}年${dateObj.getMonth() + 1}月${dateObj.getDate()}日`;
+    }
+
+    function formatDateISO(dateObj = new Date()) {
+      const y = dateObj.getFullYear();
+      const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+      const d = String(dateObj.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
+
+    function showToast(msg) {
+      const toast = document.getElementById('toast');
+      toast.textContent = msg;
+      toast.classList.remove('opacity-0');
+      toast.classList.add('opacity-100');
+      clearTimeout(toast._timer);
+      toast._timer = setTimeout(() => {
+        toast.classList.remove('opacity-100');
+        toast.classList.add('opacity-0');
+      }, 1500);
+    }
+
+    // 商品4種グリッド描画 (黒背景ダークテーマ)
+    function renderProducts() {
+      const grid = document.getElementById('productGrid');
+      grid.innerHTML = '';
+
+      products.forEach((p, idx) => {
+        const inCartItem = cart.find(item => item.productId === p.id);
+        const currentQty = inCartItem ? inCartItem.qty : 0;
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.onclick = () => addOneProduct(p.id);
+        btn.className = `btn-press relative text-left p-3 rounded-xl border-2 transition-all flex flex-col justify-between h-full overflow-hidden ${
+          currentQty > 0
+            ? 'border-orange-500 bg-orange-950/50 ring-2 ring-orange-500/25 shadow-lg shadow-orange-950/40'
+            : 'border-zinc-800 bg-zinc-950/90 hover:border-zinc-700 hover:bg-zinc-900'
+        }`;
+
+        btn.innerHTML = `
+          <div class="flex items-start justify-between gap-1 w-full">
+            <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-zinc-900 text-zinc-400 border border-zinc-800 truncate">
+              #${idx + 1} ${p.badge || '牛串メニュー'}
+            </span>
+            ${currentQty > 0
+              ? `<span class="bg-orange-500 text-zinc-950 text-sm font-mono-num font-black px-2 py-0.5 rounded-lg shadow shrink-0">×${currentQty}</span>`
+              : `<span class="text-[11px] font-bold text-zinc-500 shrink-0">+1</span>`
+            }
+          </div>
+          <div class="my-auto py-1">
+            <div class="text-lg lg:text-xl font-black text-white leading-tight line-clamp-2">
+              ${p.name}
+            </div>
+          </div>
+          <div class="flex items-baseline justify-between w-full border-t border-zinc-800 pt-1.5">
+            <div class="font-mono-num text-xl lg:text-2xl font-black text-amber-400 leading-none">
+              ¥${p.price.toLocaleString()}<span class="text-[11px] font-bold text-zinc-400 ml-0.5">/本</span>
+            </div>
+            ${currentQty > 0
+              ? `<span class="text-xs font-mono-num font-bold text-orange-300">¥${(p.price * currentQty).toLocaleString()}</span>`
+              : ''
+            }
+          </div>
+        `;
+        grid.appendChild(btn);
+      });
+
+      const undoBtn = document.getElementById('undoLastBtn');
+      undoBtn.disabled = actionHistory.length === 0;
+    }
+
+    function addOneProduct(productId) {
+      const product = products.find(p => p.id === productId);
+      if (!product) return;
+
+      const existing = cart.find(item => item.productId === product.id);
+      if (existing) {
+        existing.qty += 1;
+      } else {
+        cart.push({
+          productId: product.id,
+          name: product.name,
+          price: product.price,
+          qty: 1
+        });
+      }
+
+      actionHistory.push(product.id);
+      isSubtotalConfirmed = false;
+      renderProducts();
+      renderCart();
+      updateDisplay();
+    }
+
+    function undoLastAction() {
+      if (actionHistory.length === 0) return;
+      const lastProductId = actionHistory.pop();
+      const idx = cart.findIndex(item => item.productId === lastProductId);
+      if (idx !== -1) {
+        cart[idx].qty -= 1;
+        const removedName = cart[idx].name;
+        if (cart[idx].qty <= 0) {
+          cart.splice(idx, 1);
+        }
+        showToast(`「${removedName}」を1本戻しました`);
+      }
+      isSubtotalConfirmed = false;
+      renderProducts();
+      renderCart();
+      updateDisplay();
+    }
+
+    function updateCartItemQty(index, delta) {
+      if (!cart[index]) return;
+      const targetId = cart[index].productId;
+      cart[index].qty += delta;
+
+      if (delta > 0) {
+        actionHistory.push(targetId);
+      } else if (delta < 0) {
+        const histIdx = actionHistory.lastIndexOf(targetId);
+        if (histIdx !== -1) actionHistory.splice(histIdx, 1);
+      }
+
+      if (cart[index].qty <= 0) {
+        cart.splice(index, 1);
+      }
+      isSubtotalConfirmed = false;
+      renderProducts();
+      renderCart();
+      updateDisplay();
+    }
+
+    function removeCartItem(index) {
+      if (!cart[index]) return;
+      const removed = cart.splice(index, 1)[0];
+      actionHistory = actionHistory.filter(id => id !== removed.productId);
+      isSubtotalConfirmed = false;
+      renderProducts();
+      renderCart();
+      updateDisplay();
+      showToast(`「${removed.name}」を取り消しました`);
+    }
+
+    function clearCart() {
+      if (cart.length === 0 && depositInput === '0') return;
+      cart = [];
+      actionHistory = [];
+      isSubtotalConfirmed = false;
+      depositInput = '0';
+      renderProducts();
+      renderCart();
+      updateDisplay();
+      showToast('注文をすべて取り消しました');
+    }
+
+    // 注文明細描画 (黒背景ダークテーマ)
+    function renderCart() {
+      const list = document.getElementById('cartList');
+      const totalSkewersChip = document.getElementById('totalSkewersChip');
+      const totalQty = cart.reduce((sum, item) => sum + item.qty, 0);
+      totalSkewersChip.textContent = `計 ${totalQty} 本`;
+
+      if (cart.length === 0) {
+        list.innerHTML = `
+          <div class="h-full flex items-center justify-center text-zinc-500 text-xs font-bold py-4">
+            左の牛串ボタンをタップすると明細が追加されます
+          </div>
+        `;
+        return;
+      }
+
+      list.innerHTML = '';
+      cart.forEach((item, index) => {
+        const row = document.createElement('div');
+        row.className = 'py-1.5 px-1 flex items-center justify-between gap-2';
+        row.innerHTML = `
+          <div class="min-w-0 flex-1 flex items-baseline gap-2">
+            <span class="font-black text-zinc-100 text-sm truncate">${item.name}</span>
+            <span class="text-[11px] font-mono-num text-zinc-400 shrink-0">@¥${item.price.toLocaleString()}</span>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button onclick="updateCartItemQty(${index}, -1)" class="btn-press w-7 h-7 rounded-md bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 font-black text-zinc-200 flex items-center justify-center text-base leading-none">−</button>
+            <span class="w-8 text-center font-mono-num font-black text-sm text-white">${item.qty}本</span>
+            <button onclick="updateCartItemQty(${index}, 1)" class="btn-press w-7 h-7 rounded-md bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 font-black text-zinc-200 flex items-center justify-center text-base leading-none">＋</button>
+            <div class="w-16 text-right font-mono-num font-black text-amber-400 text-sm">
+              ¥${(item.price * item.qty).toLocaleString()}
+            </div>
+            <button onclick="removeCartItem(${index})" title="この行を取り消し" class="btn-press w-7 h-7 rounded-md bg-rose-950/80 hover:bg-rose-900 text-rose-300 border border-rose-800 font-black flex items-center justify-center text-sm ml-0.5">
+              ×
+            </button>
+          </div>
+        `;
+        list.appendChild(row);
+      });
+    }
+
+    function getCartTotal() {
+      return cart.reduce((sum, item) => sum + item.price * item.qty, 0);
+    }
+
+    function pressSubtotal() {
+      const total = getCartTotal();
+      if (total === 0) {
+        showToast('商品が選択されていません');
+        return;
+      }
+      isSubtotalConfirmed = true;
+      updateDisplay();
+      showToast(`小計 ¥${total.toLocaleString()} を確定しました`);
+    }
+
+    function pressDepositKey(digit) {
+      if (depositInput === '0') {
+        depositInput = (digit === '0' || digit === '00') ? '0' : digit;
+      } else if (depositInput.length < 7) {
+        depositInput += digit;
+      }
+      updateDisplay();
+    }
+
+    function addDeposit(amount) {
+      const current = parseInt(depositInput, 10) || 0;
+      depositInput = String(current + amount);
+      updateDisplay();
+    }
+
+    function setExactDeposit() {
+      const total = getCartTotal();
+      if (total === 0) return;
+      isSubtotalConfirmed = true;
+      depositInput = String(total);
+      updateDisplay();
+    }
+
+    function backspaceDeposit() {
+      if (depositInput.length <= 1) {
+        depositInput = '0';
+      } else {
+        depositInput = depositInput.slice(0, -1);
+      }
+      updateDisplay();
+    }
+
+    function clearDeposit() {
+      depositInput = '0';
+      updateDisplay();
+    }
+
+    function updateDisplay() {
+      const total = getCartTotal();
+      const deposit = parseInt(depositInput, 10) || 0;
+      const diff = deposit - total;
+
+      document.getElementById('totalAmountDisplay').textContent = total.toLocaleString();
+      document.getElementById('depositDisplay').textContent = deposit.toLocaleString();
+
+      const summaryBox = document.getElementById('amountSummaryBox');
+      const subtotalBadge = document.getElementById('subtotalBadge');
+      if (isSubtotalConfirmed && total > 0) {
+        summaryBox.classList.add('subtotal-confirmed', 'border-orange-500');
+        summaryBox.classList.remove('border-zinc-800');
+        subtotalBadge.classList.remove('hidden');
+      } else {
+        summaryBox.classList.remove('subtotal-confirmed', 'border-orange-500');
+        summaryBox.classList.add('border-zinc-800');
+        subtotalBadge.classList.add('hidden');
+      }
+
+      const changeBox = document.getElementById('changeBox');
+      const changeLabel = document.getElementById('changeLabel');
+      const changeValueWrap = document.getElementById('changeValueWrap');
+      const changeDisplay = document.getElementById('changeDisplay');
+
+      if (total === 0) {
+        changeBox.className = 'bg-zinc-900 rounded-lg px-2.5 py-1.5 flex flex-col justify-between border border-zinc-800';
+        changeLabel.textContent = 'お釣り';
+        changeLabel.className = 'text-[11px] font-bold text-zinc-400';
+        changeValueWrap.className = 'text-right font-mono-num text-2xl lg:text-3xl font-black text-zinc-500 leading-tight';
+        changeDisplay.textContent = '0';
+      } else if (deposit === 0) {
+        changeBox.className = 'bg-zinc-900 rounded-lg px-2.5 py-1.5 flex flex-col justify-between border border-zinc-800';
+        changeLabel.textContent = 'お釣り';
+        changeLabel.className = 'text-[11px] font-bold text-zinc-400';
+        changeValueWrap.className = 'text-right font-mono-num text-2xl lg:text-3xl font-black text-emerald-400 leading-tight';
+        changeDisplay.textContent = '0';
+      } else if (diff < 0) {
+        changeBox.className = 'bg-rose-950/90 rounded-lg px-2.5 py-1.5 flex flex-col justify-between border border-rose-500';
+        changeLabel.textContent = '不足金額';
+        changeLabel.className = 'text-[11px] font-black text-rose-300';
+        changeValueWrap.className = 'text-right font-mono-num text-2xl lg:text-3xl font-black text-rose-400 leading-tight';
+        changeDisplay.textContent = Math.abs(diff).toLocaleString();
+      } else {
+        changeBox.className = 'bg-emerald-950/90 rounded-lg px-2.5 py-1.5 flex flex-col justify-between border border-emerald-500';
+        changeLabel.textContent = 'お釣り';
+        changeLabel.className = 'text-[11px] font-black text-emerald-300';
+        changeValueWrap.className = 'text-right font-mono-num text-2xl lg:text-3xl font-black text-emerald-400 leading-tight';
+        changeDisplay.textContent = diff.toLocaleString();
+      }
+
+      const completeBtn = document.getElementById('completeCheckoutBtn');
+      completeBtn.disabled = !(total > 0 && deposit >= total);
+
+      document.getElementById('unsettledCountBadge').textContent = salesHistory.length;
+    }
+
+    function completeCheckout() {
+      const total = getCartTotal();
+      const deposit = parseInt(depositInput, 10) || 0;
+      if (total === 0 || deposit < total) return;
+
+      const change = deposit - total;
+      const now = new Date();
+      const tx = {
+        id: Date.now(),
+        time: now.toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+        hour: now.getHours(),
+        dateISO: formatDateISO(now),
+        items: JSON.parse(JSON.stringify(cart)),
+        total,
+        deposit,
+        change
+      };
+
+      salesHistory.unshift(tx);
+      localStorage.setItem('gyukushi_sales_v2', JSON.stringify(salesHistory));
+
+      showToast(`会計完了！ お釣り ¥${change.toLocaleString()}`);
+
+      cart = [];
+      actionHistory = [];
+      isSubtotalConfirmed = false;
+      depositInput = '0';
+      renderProducts();
+      renderCart();
+      updateDisplay();
+    }
+
+    // ==================== 日計清算 (Z精算) ＆ PDF保存 ====================
+
+    function openDailySettlementModal() {
+      currentReportTab = 'current';
+      switchReportTab('current');
+      const modal = document.getElementById('dailySettlementModal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeDailySettlementModal() {
+      const modal = document.getElementById('dailySettlementModal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function switchReportTab(tab) {
+      currentReportTab = tab;
+      const currentBtn = document.getElementById('tabCurrentZBtn');
+      const pastBtn = document.getElementById('tabPastZBtn');
+      const selectorBar = document.getElementById('pastReportSelectorBar');
+      const finalizeWrap = document.getElementById('finalizeActionWrap');
+
+      if (tab === 'current') {
+        currentBtn.className = 'px-2.5 py-1 rounded-md font-bold bg-amber-500 text-zinc-950';
+        pastBtn.className = 'px-2.5 py-1 rounded-md font-bold text-zinc-300 hover:text-white';
+        selectorBar.classList.add('hidden');
+        finalizeWrap.classList.remove('hidden');
+        renderSettlementReport(buildReportDataFromTransactions(salesHistory, false));
+      } else {
+        pastBtn.className = 'px-2.5 py-1 rounded-md font-bold bg-amber-500 text-zinc-950';
+        currentBtn.className = 'px-2.5 py-1 rounded-md font-bold text-zinc-300 hover:text-white';
+        selectorBar.classList.remove('hidden');
+        finalizeWrap.classList.add('hidden');
+        populatePastZSelector();
+      }
+    }
+
+    function buildReportDataFromTransactions(txList, isFinalized, meta = {}) {
+      const totalSales = txList.reduce((sum, tx) => sum + tx.total, 0);
+      const txCount = txList.length;
+      let totalSkewers = 0;
+
+      const productMap = {};
+      products.forEach(p => {
+        productMap[p.name] = { name: p.name, price: p.price, qty: 0, amount: 0 };
+      });
+
+      const hourlyMap = {};
+      txList.forEach(tx => {
+        const h = typeof tx.hour === 'number' ? tx.hour : parseInt((tx.time || '00:00').split(':')[0], 10);
+        if (!hourlyMap[h]) hourlyMap[h] = { count: 0, amount: 0, qty: 0 };
+        hourlyMap[h].count += 1;
+        hourlyMap[h].amount += tx.total;
+
+        tx.items.forEach(it => {
+          totalSkewers += it.qty;
+          hourlyMap[h].qty += it.qty;
+          if (!productMap[it.name]) {
+            productMap[it.name] = { name: it.name, price: it.price, qty: 0, amount: 0 };
+          }
+          productMap[it.name].qty += it.qty;
+          productMap[it.name].amount += it.price * it.qty;
+        });
+      });
+
+      const avgSpend = txCount > 0 ? Math.round(totalSales / txCount) : 0;
+
+      return {
+        isFinalized,
+        targetDate: meta.targetDate || formatDateJP(new Date()),
+        dateISO: meta.dateISO || formatDateISO(new Date()),
+        generatedAt: meta.generatedAt || new Date().toLocaleString('ja-JP'),
+        totalSales,
+        txCount,
+        totalSkewers,
+        avgSpend,
+        breakdown: Object.values(productMap),
+        hourlyMap,
+        transactions: [...txList].reverse()
+      };
+    }
+
+    function renderSettlementReport(report) {
+      const pill = document.getElementById('reportStatusPill');
+      if (report.isFinalized) {
+        pill.textContent = '日計清算 確定済（Z精算完了）';
+        pill.className = 'bg-emerald-100 text-emerald-900 border border-emerald-400 text-[11px] font-black px-2 py-0.5 rounded';
+      } else {
+        pill.textContent = '未清算（リアルタイム集計）';
+        pill.className = 'bg-amber-100 text-amber-900 border border-amber-400 text-[11px] font-black px-2 py-0.5 rounded';
+      }
+
+      document.getElementById('reportTargetDate').textContent = report.targetDate;
+      document.getElementById('reportGeneratedAt').textContent = report.generatedAt;
+      document.getElementById('repTotalSales').textContent = report.totalSales.toLocaleString();
+      document.getElementById('repTxCount').textContent = report.txCount.toLocaleString();
+      document.getElementById('repTotalSkewers').textContent = report.totalSkewers.toLocaleString();
+      document.getElementById('repAvgSpend').textContent = report.avgSpend.toLocaleString();
+
+      const tbody = document.getElementById('repProductBreakdownBody');
+      tbody.innerHTML = '';
+      report.breakdown.forEach(row => {
+        const ratio = report.totalSales > 0 ? ((row.amount / report.totalSales) * 100).toFixed(1) : '0.0';
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td class="border border-slate-300 px-2.5 py-1.5 font-bold">${row.name}</td>
+          <td class="border border-slate-300 px-2.5 py-1.5 text-right font-mono-num">¥${row.price.toLocaleString()}</td>
+          <td class="border border-slate-300 px-2.5 py-1.5 text-right font-mono-num">${row.qty.toLocaleString()} 本</td>
+          <td class="border border-slate-300 px-2.5 py-1.5 text-right font-mono-num font-bold">¥${row.amount.toLocaleString()}</td>
+          <td class="border border-slate-300 px-2.5 py-1.5 text-right font-mono-num">${ratio}%</td>
+        `;
+        tbody.appendChild(tr);
+      });
+
+      document.getElementById('repFootQty').textContent = report.totalSkewers.toLocaleString();
+      document.getElementById('repFootAmount').textContent = report.totalSales.toLocaleString();
+
+      const hourlyGrid = document.getElementById('repHourlyGrid');
+      const hours = Object.keys(report.hourlyMap).map(Number).sort((a, b) => a - b);
+      if (hours.length === 0) {
+        hourlyGrid.innerHTML = '<div class="col-span-full text-slate-400 py-1.5">売上データがありません</div>';
+      } else {
+        hourlyGrid.innerHTML = '';
+        hours.forEach(h => {
+          const d = report.hourlyMap[h];
+          const card = document.createElement('div');
+          card.className = 'border border-slate-300 rounded p-1.5 bg-slate-50';
+          card.innerHTML = `
+            <div class="font-bold text-slate-600">${String(h).padStart(2, '0')}時台 (${d.count}件)</div>
+            <div class="font-mono-num font-black text-slate-900">¥${d.amount.toLocaleString()}</div>
+            <div class="text-[10px] text-slate-500">${d.qty}本</div>
+          `;
+          hourlyGrid.appendChild(card);
+        });
+      }
+
+      const txBody = document.getElementById('repTransactionListBody');
+      if (report.transactions.length === 0) {
+        txBody.innerHTML = '<tr><td colspan="5" class="border border-slate-300 px-2.5 py-3 text-center text-slate-400">該当する取引明細はありません</td></tr>';
+      } else {
+        txBody.innerHTML = '';
+        report.transactions.forEach((tx, idx) => {
+          const itemsText = tx.items.map(i => `${i.name}×${i.qty}`).join(', ');
+          const qtySum = tx.items.reduce((s, i) => s + i.qty, 0);
+          const tr = document.createElement('tr');
+          tr.innerHTML = `
+            <td class="border border-slate-300 px-2 py-1 font-mono-num">${idx + 1}</td>
+            <td class="border border-slate-300 px-2 py-1 font-mono-num">${tx.time}</td>
+            <td class="border border-slate-300 px-2 py-1">${itemsText}</td>
+            <td class="border border-slate-300 px-2 py-1 text-right font-mono-num">${qtySum}本</td>
+            <td class="border border-slate-300 px-2 py-1 text-right font-mono-num font-bold">¥${tx.total.toLocaleString()}</td>
+          `;
+          txBody.appendChild(tr);
+        });
+      }
+
+      const finalizeBtn = document.getElementById('finalizeZBtn');
+      if (finalizeBtn) {
+        finalizeBtn.disabled = report.txCount === 0;
+      }
+
+      window._activeReportForPdf = report;
+    }
+
+    function finalizeDailySettlement() {
+      if (salesHistory.length === 0) {
+        showToast('清算する売上データがありません');
+        return;
+      }
+
+      const now = new Date();
+      const reportData = buildReportDataFromTransactions(salesHistory, true, {
+        targetDate: formatDateJP(now),
+        dateISO: formatDateISO(now),
+        generatedAt: now.toLocaleString('ja-JP')
+      });
+      reportData.id = Date.now();
+
+      closedDailyReports.unshift(reportData);
+      localStorage.setItem('gyukushi_z_reports_v1', JSON.stringify(closedDailyReports));
+
+      salesHistory = [];
+      localStorage.setItem('gyukushi_sales_v2', JSON.stringify(salesHistory));
+      updateDisplay();
+
+      showToast('日計清算を確定し、履歴に保存しました');
+      switchReportTab('past');
+    }
+
+    function populatePastZSelector() {
+      const select = document.getElementById('pastZSelect');
+      select.innerHTML = '';
+
+      if (closedDailyReports.length === 0) {
+        const opt = document.createElement('option');
+        opt.value = '';
+        opt.textContent = '確定済みの日計清算履歴はまだありません';
+        select.appendChild(opt);
+        renderSettlementReport(buildReportDataFromTransactions([], true));
+        return;
+      }
+
+      closedDailyReports.forEach((rep, idx) => {
+        const opt = document.createElement('option');
+        opt.value = String(idx);
+        opt.textContent = `${rep.targetDate}（確定: ${rep.generatedAt}） - ¥${rep.totalSales.toLocaleString()} / ${rep.txCount}件`;
+        select.appendChild(opt);
+      });
+
+      renderSelectedPastReport();
+    }
+
+    function renderSelectedPastReport() {
+      const select = document.getElementById('pastZSelect');
+      const idx = parseInt(select.value, 10);
+      if (!isNaN(idx) && closedDailyReports[idx]) {
+        renderSettlementReport(closedDailyReports[idx]);
+      }
+    }
+
+    async function downloadSettlementPDF() {
+      const reportEl = document.getElementById('printReportArea');
+      const btn = document.getElementById('downloadPdfBtn');
+      const originalHtml = btn.innerHTML;
+
+      try {
+        btn.disabled = true;
+        btn.innerHTML = '<span>PDF生成中...</span>';
+
+        const canvas = await html2canvas(reportEl, {
+          scale: 2,
+          useCORS: true,
+          backgroundColor: '#ffffff'
+        });
+
+        const imgData = canvas.toDataURL('image/png');
+        const { jsPDF } = window.jspdf;
+        const pdf = new jsPDF('p', 'mm', 'a4');
+
+        const pageWidth = pdf.internal.pageSize.getWidth();
+        const pageHeight = pdf.internal.pageSize.getHeight();
+        const margin = 10;
+        const usableWidth = pageWidth - margin * 2;
+        const imgHeight = (canvas.height * usableWidth) / canvas.width;
+
+        let heightLeft = imgHeight;
+        let position = margin;
+
+        pdf.addImage(imgData, 'PNG', margin, position, usableWidth, imgHeight);
+        heightLeft -= (pageHeight - margin * 2);
+
+        while (heightLeft > 0) {
+          position = heightLeft - imgHeight + margin;
+          pdf.addPage();
+          pdf.addImage(imgData, 'PNG', margin, position, usableWidth, imgHeight);
+          heightLeft -= (pageHeight - margin * 2);
+        }
+
+        const rep = window._activeReportForPdf || { dateISO: formatDateISO(new Date()), isFinalized: false };
+        const statusTag = rep.isFinalized ? '確定済' : '未清算';
+        const fileName = `日計清算レポート_${rep.dateISO}_${statusTag}.pdf`;
+
+        pdf.save(fileName);
+        showToast(`PDFを保存しました: ${fileName}`);
+      } catch (err) {
+        console.error(err);
+        showToast('PDF生成に失敗しました。「印刷」をお試しください');
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = originalHtml;
+      }
+    }
+
+    // ==================== 商品設定モーダル ====================
+
+    function openSettingsModal() {
+      const container = document.getElementById('settingsFormList');
+      container.innerHTML = '';
+
+      products.forEach((p, idx) => {
+        const div = document.createElement('div');
+        div.className = 'p-2.5 rounded-xl border border-zinc-800 bg-zinc-950 grid grid-cols-12 gap-2 items-center';
+        div.innerHTML = `
+          <div class="col-span-1 font-black text-zinc-500 text-center text-xs">#${idx + 1}</div>
+          <div class="col-span-7">
+            <label class="block text-[10px] font-bold text-zinc-400">商品名</label>
+            <input type="text" id="set_name_${idx}" value="${p.name}" class="w-full mt-0.5 px-2.5 py-1.5 border border-zinc-700 rounded-lg font-bold text-xs bg-zinc-900 text-white" />
+          </div>
+          <div class="col-span-4">
+            <label class="block text-[10px] font-bold text-zinc-400">単価 (円)</label>
+            <input type="number" id="set_price_${idx}" value="${p.price}" min="0" step="10" class="w-full mt-0.5 px-2.5 py-1.5 border border-zinc-700 rounded-lg font-mono-num font-bold text-xs bg-zinc-900 text-amber-400 text-right" />
+          </div>
+        `;
+        container.appendChild(div);
+      });
+
+      const modal = document.getElementById('settingsModal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeSettingsModal() {
+      const modal = document.getElementById('settingsModal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function saveProductSettings() {
+      const updated = products.map((p, idx) => {
+        const nameInput = document.getElementById(`set_name_${idx}`).value.trim();
+        const priceInput = parseInt(document.getElementById(`set_price_${idx}`).value, 10);
+        return {
+          ...p,
+          name: nameInput || p.name,
+          price: isNaN(priceInput) || priceInput < 0 ? p.price : priceInput
+        };
+      });
+
+      products = updated;
+      localStorage.setItem('gyukushi_products_v2', JSON.stringify(products));
+      renderProducts();
+      closeSettingsModal();
+      showToast('商品設定を保存しました');
+    }
+
+    function resetDefaultProducts() {
+      products = JSON.parse(JSON.stringify(DEFAULT_PRODUCTS));
+      localStorage.setItem('gyukushi_products_v2', JSON.stringify(products));
+      openSettingsModal();
+      renderProducts();
+      showToast('初期メニューに戻しました');
+    }
+
+    // ==================== 取引履歴モーダル ====================
+
+    function openHistoryModal() {
+      const list = document.getElementById('historyList');
+      const totalSales = salesHistory.reduce((sum, tx) => sum + tx.total, 0);
+      document.getElementById('dailyTotalSales').textContent = totalSales.toLocaleString();
+      document.getElementById('dailyTxCount').textContent = salesHistory.length;
+
+      if (salesHistory.length === 0) {
+        list.innerHTML = '<div class="text-center text-zinc-500 py-8 font-bold text-xs">未清算の売上履歴はまだありません</div>';
+      } else {
+        list.innerHTML = '';
+        salesHistory.forEach((tx, idx) => {
+          const itemsStr = tx.items.map(i => `${i.name} ×${i.qty}`).join(' / ');
+          const card = document.createElement('div');
+          card.className = 'p-2.5 rounded-xl border border-zinc-800 bg-zinc-950 flex items-center justify-between gap-3';
+          card.innerHTML = `
+            <div>
+              <div class="flex items-center gap-2 text-[11px] text-zinc-400 font-mono-num">
+                <span class="bg-zinc-800 text-zinc-200 px-1.5 py-0.2 rounded font-bold">#${salesHistory.length - idx}</span>
+                <span>${tx.time}</span>
+              </div>
+              <div class="text-xs font-bold text-zinc-100 mt-0.5">${itemsStr}</div>
+            </div>
+            <div class="text-right font-mono-num shrink-0">
+              <div class="text-sm font-black text-amber-400">¥${tx.total.toLocaleString()}</div>
+              <div class="text-[11px] text-zinc-400">預 ¥${tx.deposit.toLocaleString()} / 釣 ¥${tx.change.toLocaleString()}</div>
+            </div>
+          `;
+          list.appendChild(card);
+        });
+      }
+
+      const modal = document.getElementById('historyModal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeHistoryModal() {
+      const modal = document.getElementById('historyModal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function clearSalesHistory() {
+      if (salesHistory.length === 0) return;
+      salesHistory = [];
+      localStorage.setItem('gyukushi_sales_v2', JSON.stringify(salesHistory));
+      updateDisplay();
+      openHistoryModal();
+      showToast('未清算の売上履歴を削除しました');
+    }
+
+    function exportSalesCSV() {
+      if (salesHistory.length === 0) {
+        showToast('出力する履歴がありません');
+        return;
+      }
+      const header = ['取引時刻', '商品明細', '合計金額', 'お預かり', 'お釣り'];
+      const rows = salesHistory.map(tx => {
+        const detail = tx.items.map(i => `${i.name}(${i.qty}本)`).join('・');
+        return [tx.time, `"${detail}"`, tx.total, tx.deposit, tx.change].join(',');
+      });
+      const csvContent = '\uFEFF' + [header.join(','), ...rows].join('\n');
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `牛串売上_${formatDateISO(new Date())}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('CSVをダウンロードしました');
+    }
+
+    init();
+  </script>
+</body>
+</html>
